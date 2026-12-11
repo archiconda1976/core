@@ -18,8 +18,13 @@ from .const import DOMAIN
 
 SERVICE_SNOOZE = "russound_snooze_alarm"
 SERVICE_DISMISS = "russound_dismiss_alarm"
+SERVICE_SCHEDULE = "russound_set_alarm_schedule"
+SERVICE_ENABLED = "russound_set_alarm_enabled"
+SERVICE_CREATE = "russound_create_alarm"
+SERVICE_DELETE = "russound_delete_alarm"
 ATTR_ALARM_ID = "alarm_id"
 _LOGGER = logging.getLogger(__name__)
+_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
 def _single_entity(value: Any) -> str:
@@ -49,10 +54,59 @@ ALARM_SERVICE_SCHEMA = vol.Schema(
 )
 
 
+def _weekdays(value: Any) -> tuple[str, ...]:
+    if (
+        not isinstance(value, list)
+        or not value
+        or any(day not in _DAYS for day in value)
+        or len(set(value)) != len(value)
+    ):
+        raise vol.Invalid("weekdays must be a nonempty list of unique weekday names")
+    return tuple(value)
+
+
+def _minute_time(value: Any) -> Any:
+    result = cv.time(value)
+    if result.second or result.microsecond or result.tzinfo:
+        raise vol.Invalid("time must be a controller-local time with minute precision")
+    return result
+
+
+def _schedule_present(value: dict) -> dict:
+    if "time" not in value and "weekdays" not in value:
+        raise vol.Invalid("Provide time or weekdays")
+    return value
+
+
+SCHEDULE_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Required(ATTR_ENTITY_ID): _single_entity,
+            vol.Required(ATTR_ALARM_ID): _alarm_id,
+            vol.Optional("time"): _minute_time,
+            vol.Optional("weekdays"): _weekdays,
+        }
+    ),
+    _schedule_present,
+)
+ENABLED_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_ENTITY_ID): _single_entity,
+        vol.Required(ATTR_ALARM_ID): _alarm_id,
+        vol.Required("enabled"): cv.boolean,
+    }
+)
+CREATE_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): _single_entity})
+
+
 def async_register_alarm_services(hass: HomeAssistant) -> None:
     """Register actions once; resolve the entity at call time across entries."""
 
     async def handle(call: ServiceCall) -> None:
+        if call.service in (SERVICE_CREATE, SERVICE_DELETE):
+            raise ServiceValidationError(
+                "Creating and deleting alarms is not implemented; no changes were made"
+            )
         entity_id = call.data[ATTR_ENTITY_ID]
         candidates = [
             platform.entities[entity_id]
@@ -69,14 +123,34 @@ def async_register_alarm_services(hass: HomeAssistant) -> None:
         try:
             if call.service == SERVICE_SNOOZE:
                 await entity._zone.snooze_alarm(call.data[ATTR_ALARM_ID])
-            else:
+            elif call.service == SERVICE_DISMISS:
                 await entity._zone.dismiss_alarm(call.data[ATTR_ALARM_ID])
+            elif call.service == SERVICE_SCHEDULE:
+                changes: dict[str, Any] = {}
+                if "time" in call.data:
+                    local_time = call.data["time"]
+                    changes["minute"] = local_time.hour * 60 + local_time.minute
+                if "weekdays" in call.data:
+                    changes["weekdays"] = call.data["weekdays"]
+                    changes["once"] = False
+                await entity._zone.update_alarm(call.data[ATTR_ALARM_ID], **changes)
+            elif call.service == SERVICE_ENABLED:
+                await entity._zone.update_alarm(
+                    call.data[ATTR_ALARM_ID], enabled=call.data["enabled"]
+                )
         except (RussoundError, TimeoutError) as err:
             raise HomeAssistantError(f"Russound alarm action failed: {err}") from err
 
-    for service in (SERVICE_SNOOZE, SERVICE_DISMISS):
+    for service, schema in (
+        (SERVICE_SNOOZE, ALARM_SERVICE_SCHEMA),
+        (SERVICE_DISMISS, ALARM_SERVICE_SCHEMA),
+        (SERVICE_SCHEDULE, SCHEDULE_SCHEMA),
+        (SERVICE_ENABLED, ENABLED_SCHEMA),
+        (SERVICE_CREATE, CREATE_SCHEMA),
+        (SERVICE_DELETE, ALARM_SERVICE_SCHEMA),
+    ):
         if not hass.services.has_service(MEDIA_PLAYER_DOMAIN, service):
             hass.services.async_register(
-                MEDIA_PLAYER_DOMAIN, service, handle, schema=ALARM_SERVICE_SCHEMA
+                MEDIA_PLAYER_DOMAIN, service, handle, schema=schema
             )
             _LOGGER.debug("Registered %s.%s", MEDIA_PLAYER_DOMAIN, service)

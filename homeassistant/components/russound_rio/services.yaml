@@ -1,3 +1,76 @@
+russound_set_alarm_schedule:
+  description: Update the time or weekdays of an existing alarm using the controller's local time.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: russound_rio
+          domain: media_player
+    alarm_id:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 15
+          mode: box
+    time:
+      selector:
+        time:
+    weekdays:
+      selector:
+        select:
+          multiple: true
+          options: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+
+russound_set_alarm_enabled:
+  description: Enable or disable an existing alarm while preserving its schedule.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: russound_rio
+          domain: media_player
+    alarm_id:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 15
+          mode: box
+    enabled:
+      required: true
+      selector:
+        boolean:
+
+russound_create_alarm:
+  description: Not implemented. This action always rejects the request without changing the controller.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: russound_rio
+          domain: media_player
+
+russound_delete_alarm:
+  description: Not implemented. This action always rejects the request without changing the controller.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: russound_rio
+          domain: media_player
+    alarm_id:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 15
+          mode: box
+
 russound_snooze_alarm:
   fields:
     entity_id:

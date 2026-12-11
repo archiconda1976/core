@@ -115,6 +115,14 @@ class RussoundAlarmRingingSensor(RussoundBaseEntity, BinarySensorEntity):
             f"{self._primary_mac_address}-{self._zone.device_str}",
         )
         for change in changes:
+            _LOGGER.debug(
+                "Alarm observation zone=%s alarm_id=%s previous=%s current=%s reason=%s",
+                self._zone.device_str,
+                change.alarm_id,
+                change.previous,
+                change.current,
+                "recovery" if change.previous is None else "transition",
+            )
             self.hass.bus.async_fire(
                 EVENT_ALARM_STATE_CHANGED,
                 {

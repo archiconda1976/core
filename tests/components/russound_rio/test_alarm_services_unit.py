@@ -27,7 +27,11 @@ class TestAlarmServices(unittest.IsolatedAsyncioTestCase):
             call.args[1]: call.args[2]
             for call in self.services.async_register.call_args_list
         }
-        self.zone = SimpleNamespace(snooze_alarm=AsyncMock(), dismiss_alarm=AsyncMock())
+        self.zone = SimpleNamespace(
+            snooze_alarm=AsyncMock(),
+            dismiss_alarm=AsyncMock(),
+            update_alarm=AsyncMock(),
+        )
         self.entity = SimpleNamespace(available=True, _zone=self.zone)
         self.platform = SimpleNamespace(
             domain="media_player", entities={"media_player.ben": self.entity}
@@ -106,6 +110,70 @@ class TestAlarmServices(unittest.IsolatedAsyncioTestCase):
                     blocking=True,
                 )
             self.zone.dismiss_alarm.assert_not_awaited()
+
+    async def test_edit_services_route_controller_local_time_and_enablement(
+        self,
+    ) -> None:
+        hass = HomeAssistant("/tmp")
+        async_register_alarm_services(hass)
+        with patch(
+            "homeassistant.components.russound_rio.alarm_services.entity_platform.async_get_platforms",
+            return_value=[self.platform],
+        ):
+            await hass.services.async_call(
+                "media_player",
+                "russound_set_alarm_schedule",
+                {
+                    "entity_id": "media_player.ben",
+                    "alarm_id": 1,
+                    "time": "05:50:00",
+                    "weekdays": ["monday", "friday"],
+                },
+                blocking=True,
+            )
+            self.zone.update_alarm.assert_awaited_once_with(
+                1, minute=350, weekdays=("monday", "friday"), once=False
+            )
+            self.zone.update_alarm.reset_mock()
+            await hass.services.async_call(
+                "media_player",
+                "russound_set_alarm_enabled",
+                {"entity_id": "media_player.ben", "alarm_id": 1, "enabled": False},
+                blocking=True,
+            )
+            self.zone.update_alarm.assert_awaited_once_with(1, enabled=False)
+
+    async def test_invalid_edit_and_unimplemented_actions_never_write(self) -> None:
+        hass = HomeAssistant("/tmp")
+        async_register_alarm_services(hass)
+        with patch(
+            "homeassistant.components.russound_rio.alarm_services.entity_platform.async_get_platforms",
+            return_value=[self.platform],
+        ):
+            for data in (
+                {"entity_id": "media_player.ben", "alarm_id": 1},
+                {"entity_id": "media_player.ben", "alarm_id": 1, "time": "05:50:01"},
+                {"entity_id": "media_player.ben", "alarm_id": 1, "weekdays": []},
+            ):
+                with self.assertRaises((vol.Invalid, ServiceValidationError)):
+                    await hass.services.async_call(
+                        "media_player",
+                        "russound_set_alarm_schedule",
+                        data,
+                        blocking=True,
+                    )
+            for service, data in (
+                ("russound_create_alarm", {"entity_id": "media_player.ben"}),
+                (
+                    "russound_delete_alarm",
+                    {"entity_id": "media_player.ben", "alarm_id": 1},
+                ),
+            ):
+                with self.assertRaises(ServiceValidationError):
+                    await hass.services.async_call(
+                        "media_player", service, data, blocking=True
+                    )
+            self.zone.update_alarm.assert_not_awaited()
 
 
 if __name__ == "__main__":
