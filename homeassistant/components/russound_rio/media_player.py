@@ -26,6 +26,7 @@ from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RussoundConfigEntry, media_browser
+from .alarm_services import async_register_alarm_services
 from .const import (
     ATTR_FAVORITE_ID,
     ATTR_FAVORITE_NAME,
@@ -74,6 +75,8 @@ async def async_setup_entry(
         for controller in client.controllers.values()
         for zone_id in controller.zones
     )
+
+    async_register_alarm_services(hass)
 
     if hass.services.has_service(MEDIA_PLAYER_DOMAIN, SERVICE_RUSSOUND_SAVE_FAVORITE):
         return
