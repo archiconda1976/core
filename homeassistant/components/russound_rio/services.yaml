@@ -23,6 +23,86 @@ russound_set_alarm_schedule:
           multiple: true
           options: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
 
+russound_update_alarm:
+  description: Modify supported fields of an existing alarm. Omitted fields are preserved; time uses the controller's local clock.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: russound_rio
+          domain: media_player
+    alarm_id:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 15
+          mode: box
+    name:
+      selector:
+        text:
+    time:
+      selector:
+        time:
+    weekdays:
+      selector:
+        select:
+          multiple: true
+          options: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+    sound_type:
+      selector:
+        select:
+          options: [FAVORITE, CHIME]
+    source_id:
+      selector:
+        number:
+          min: 1
+          max: 8
+          mode: box
+    favorite_id:
+      selector:
+        number:
+          min: 1
+          max: 32
+          mode: box
+    chime_id:
+      selector:
+        number:
+          min: 1
+          max: 12
+          mode: box
+    volume:
+      selector:
+        number:
+          min: 0
+          max: 50
+          mode: box
+    ramp_volume:
+      selector:
+        boolean:
+    duration:
+      selector:
+        number:
+          min: 0
+          max: 86400
+          mode: box
+    snooze_minutes:
+      selector:
+        number:
+          min: 0
+          max: 30
+          mode: box
+    shuffle:
+      selector:
+        boolean:
+    repeat:
+      selector:
+        boolean:
+    enabled:
+      selector:
+        boolean:
+
 russound_set_alarm_enabled:
   description: Enable or disable an existing alarm while preserving its schedule.
   fields:
@@ -44,8 +124,8 @@ russound_set_alarm_enabled:
       selector:
         boolean:
 
-russound_create_alarm:
-  description: Not implemented. This action always rejects the request without changing the controller.
+russound_list_alarms:
+  description: Return the controller's existing alarms for one zone.
   fields:
     entity_id:
       required: true
@@ -54,8 +134,106 @@ russound_create_alarm:
           integration: russound_rio
           domain: media_player
 
+russound_alarm_options:
+  description: Return the controller-advertised sources, favorites and chimes for one zone.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: russound_rio
+          domain: media_player
+
+russound_create_alarm:
+  description: Create a recurring alarm with an unused ID. New alarms are disabled by default; time uses the controller's local clock.
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: russound_rio
+          domain: media_player
+    alarm_id:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 15
+          mode: box
+    name:
+      required: true
+      selector:
+        text:
+    time:
+      required: true
+      selector:
+        time:
+    weekdays:
+      required: true
+      selector:
+        select:
+          multiple: true
+          options: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
+    sound_type:
+      required: true
+      selector:
+        select:
+          options: [FAVORITE, CHIME]
+    source_id:
+      description: Required for either sound type; chimes require a source with chime support.
+      selector:
+        number:
+          min: 1
+          max: 8
+          mode: box
+    favorite_id:
+      description: Required for a favorite alarm.
+      selector:
+        number:
+          min: 1
+          max: 32
+          mode: box
+    chime_id:
+      description: Required for a chime alarm.
+      selector:
+        number:
+          min: 1
+          max: 12
+          mode: box
+    volume:
+      selector:
+        number:
+          min: 0
+          max: 50
+          mode: box
+    ramp_volume:
+      selector:
+        boolean:
+    duration:
+      description: Alarm duration in seconds.
+      selector:
+        number:
+          min: 0
+          max: 86400
+          mode: box
+    snooze_minutes:
+      selector:
+        number:
+          min: 0
+          max: 30
+          mode: box
+    shuffle:
+      selector:
+        boolean:
+    repeat:
+      selector:
+        boolean:
+    enabled:
+      selector:
+        boolean:
+
 russound_delete_alarm:
-  description: Not implemented. This action always rejects the request without changing the controller.
+  description: Delete an existing inactive alarm after checking its current configuration.
   fields:
     entity_id:
       required: true

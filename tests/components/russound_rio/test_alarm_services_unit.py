@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from aiorussound import RussoundError
+from aiorussound.rio.alarm_options import AlarmOption, AlarmOptions
 import voluptuous as vol
 
 from homeassistant.components.russound_rio.alarm_services import (
@@ -31,6 +32,11 @@ class TestAlarmServices(unittest.IsolatedAsyncioTestCase):
             snooze_alarm=AsyncMock(),
             dismiss_alarm=AsyncMock(),
             update_alarm=AsyncMock(),
+            create_alarm=AsyncMock(),
+            delete_alarm=AsyncMock(),
+            get_alarms=AsyncMock(),
+            get_alarm_options=AsyncMock(),
+            device_str="C[2].Z[6]",
         )
         self.entity = SimpleNamespace(available=True, _zone=self.zone)
         self.platform = SimpleNamespace(
@@ -143,7 +149,7 @@ class TestAlarmServices(unittest.IsolatedAsyncioTestCase):
             )
             self.zone.update_alarm.assert_awaited_once_with(1, enabled=False)
 
-    async def test_invalid_edit_and_unimplemented_actions_never_write(self) -> None:
+    async def test_invalid_edit_and_create_never_write(self) -> None:
         hass = HomeAssistant("/tmp")
         async_register_alarm_services(hass)
         with patch(
@@ -162,18 +168,100 @@ class TestAlarmServices(unittest.IsolatedAsyncioTestCase):
                         data,
                         blocking=True,
                     )
-            for service, data in (
-                ("russound_create_alarm", {"entity_id": "media_player.ben"}),
-                (
-                    "russound_delete_alarm",
-                    {"entity_id": "media_player.ben", "alarm_id": 1},
-                ),
-            ):
-                with self.assertRaises(ServiceValidationError):
-                    await hass.services.async_call(
-                        "media_player", service, data, blocking=True
-                    )
+            with self.assertRaises((vol.Invalid, ServiceValidationError)):
+                await hass.services.async_call(
+                    "media_player",
+                    "russound_create_alarm",
+                    {"entity_id": "media_player.ben"},
+                    blocking=True,
+                )
             self.zone.update_alarm.assert_not_awaited()
+            self.zone.create_alarm.assert_not_awaited()
+
+    async def test_create_update_delete_service_contract(self) -> None:
+        hass = HomeAssistant("/tmp")
+        async_register_alarm_services(hass)
+        with patch(
+            "homeassistant.components.russound_rio.alarm_services.entity_platform.async_get_platforms",
+            return_value=[self.platform],
+        ):
+            await hass.services.async_call(
+                "media_player",
+                "russound_create_alarm",
+                {
+                    "entity_id": "media_player.ben",
+                    "alarm_id": 15,
+                    "name": "Test",
+                    "time": "12:00:00",
+                    "weekdays": ["monday"],
+                    "sound_type": "FAVORITE",
+                    "source_id": 4,
+                    "favorite_id": 1,
+                },
+                blocking=True,
+            )
+            created = self.zone.create_alarm.await_args.args[0]
+            self.assertEqual(
+                (created.alarm_id, created.minute, created.enabled), (15, 720, False)
+            )
+            await hass.services.async_call(
+                "media_player",
+                "russound_update_alarm",
+                {
+                    "entity_id": "media_player.ben",
+                    "alarm_id": 15,
+                    "name": "Edited",
+                    "volume": 11,
+                },
+                blocking=True,
+            )
+            self.zone.update_alarm.assert_awaited_once_with(
+                15, name="Edited", volume=11
+            )
+            await hass.services.async_call(
+                "media_player",
+                "russound_delete_alarm",
+                {
+                    "entity_id": "media_player.ben",
+                    "alarm_id": 15,
+                },
+                blocking=True,
+            )
+            self.zone.delete_alarm.assert_awaited_once_with(15)
+
+    async def test_read_actions_return_alarm_and_sound_options(self) -> None:
+        hass = HomeAssistant("/tmp")
+        self.zone.get_alarms.return_value = SimpleNamespace(
+            zone="C[2].Z[6]",
+            raw_json='{"zoneAlarms":{"version":"1.0","alarms":[{"id":1}]}}',
+        )
+        self.zone.get_alarm_options.return_value = AlarmOptions(
+            sources=(AlarmOption(4, "Streamer", True),),
+            favorites=(AlarmOption(1, "Favorite"),),
+            chimes=(),
+        )
+        async_register_alarm_services(hass)
+        with patch(
+            "homeassistant.components.russound_rio.alarm_services.entity_platform.async_get_platforms",
+            return_value=[self.platform],
+        ):
+            alarms = await hass.services.async_call(
+                "media_player",
+                "russound_list_alarms",
+                {"entity_id": "media_player.ben"},
+                blocking=True,
+                return_response=True,
+            )
+            options = await hass.services.async_call(
+                "media_player",
+                "russound_alarm_options",
+                {"entity_id": "media_player.ben"},
+                blocking=True,
+                return_response=True,
+            )
+        self.assertEqual(alarms, {"zone": "C[2].Z[6]", "alarms": [{"id": 1}]})
+        self.assertEqual(options["sources"][0]["option_id"], 4)
+        self.assertTrue(options["sources"][0]["chime_support"])
 
 
 if __name__ == "__main__":
