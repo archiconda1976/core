@@ -95,8 +95,8 @@ async def test_play_media_management_replays_menu_path(
 
     session.initialize.assert_awaited_once()
     assert session.select_item.await_args_list == [
-        call(3),
-        call(7, expect_page=False),
+        call(3, select_option="norestore"),
+        call(7, select_option="default", expect_page=False),
     ]
 
 

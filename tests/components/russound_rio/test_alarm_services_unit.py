@@ -10,10 +10,12 @@ import voluptuous as vol
 
 from homeassistant.components.russound_rio.alarm_services import (
     ALARM_SERVICE_SCHEMA,
+    async_register_action_descriptions,
     async_register_alarm_services,
 )
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.service import async_get_all_descriptions
 
 
 class TestAlarmServices(unittest.IsolatedAsyncioTestCase):
@@ -116,6 +118,19 @@ class TestAlarmServices(unittest.IsolatedAsyncioTestCase):
                     blocking=True,
                 )
             self.zone.dismiss_alarm.assert_not_awaited()
+
+    async def test_action_descriptions_follow_media_player_registration(self) -> None:
+        hass = HomeAssistant("/tmp")
+        async_register_alarm_services(hass)
+        await async_register_action_descriptions(hass)
+        descriptions = (await async_get_all_descriptions(hass))["media_player"]
+        create = descriptions["russound_create_alarm"]
+        self.assertIn("time", create["fields"])
+        self.assertIn("weekdays", create["fields"])
+        self.assertEqual(create["fields"]["alarm_id"]["example"], 15)
+        self.assertIn("entity_id", descriptions["russound_list_alarms"]["fields"])
+        self.assertFalse(descriptions["russound_list_alarms"]["response"]["optional"])
+        self.assertIn("alarm_id", descriptions["russound_snooze_alarm"]["fields"])
 
     async def test_edit_services_route_controller_local_time_and_enablement(
         self,

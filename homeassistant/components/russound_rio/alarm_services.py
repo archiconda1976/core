@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from dataclasses import asdict
 import json
+from pathlib import Path
 from typing import Any
 
 from aiorussound import RussoundError
@@ -16,6 +17,8 @@ from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_platform
+from homeassistant.helpers.service import async_set_service_schema
+from homeassistant.util.yaml import load_yaml
 
 from .const import DOMAIN
 
@@ -190,6 +193,15 @@ UPDATE_SCHEMA = vol.All(
 )
 
 READ_SCHEMA = vol.Schema({vol.Required(ATTR_ENTITY_ID): _single_entity})
+
+
+async def async_register_action_descriptions(hass: HomeAssistant) -> None:
+    """Attach Russound descriptions to actions registered under media_player."""
+    path = Path(__file__).with_name("services.yaml")
+    descriptions = await hass.async_add_executor_job(load_yaml, str(path))
+    for name, description in descriptions.items():
+        if hass.services.has_service(MEDIA_PLAYER_DOMAIN, name):
+            async_set_service_schema(hass, MEDIA_PLAYER_DOMAIN, name, description)
 
 
 def async_register_alarm_services(hass: HomeAssistant) -> None:

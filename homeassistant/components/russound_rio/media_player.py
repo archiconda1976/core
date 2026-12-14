@@ -26,7 +26,10 @@ from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RussoundConfigEntry, media_browser
-from .alarm_services import async_register_alarm_services
+from .alarm_services import (
+    async_register_action_descriptions,
+    async_register_alarm_services,
+)
 from .const import (
     ATTR_FAVORITE_ID,
     ATTR_FAVORITE_NAME,
@@ -36,6 +39,7 @@ from .const import (
     FAVORITE_SCOPE_SYSTEM,
     FAVORITE_SCOPE_ZONE,
     RUSSOUND_MEDIA_TYPE_MEDIA_MANAGEMENT,
+    RUSSOUND_MEDIA_TYPE_FAVORITE,
     RUSSOUND_MEDIA_TYPE_PRESET,
     SELECT_SOURCE_DELAY,
     SERVICE_RUSSOUND_DELETE_FAVORITE,
@@ -79,6 +83,7 @@ async def async_setup_entry(
     async_register_alarm_services(hass)
 
     if hass.services.has_service(MEDIA_PLAYER_DOMAIN, SERVICE_RUSSOUND_SAVE_FAVORITE):
+        await async_register_action_descriptions(hass)
         return
 
     platform = entity_platform.async_get_current_platform()
@@ -109,6 +114,7 @@ async def async_setup_entry(
         },
         "async_rename_system_favorite",
     )
+    await async_register_action_descriptions(hass)
 
 
 def _parse_preset_source_id(media_id: str) -> tuple[int | None, int]:
@@ -364,6 +370,22 @@ class RussoundZoneDevice(RussoundBaseEntity, MediaPlayerEntity):
         self, media_type: MediaType | str, media_id: str, **kwargs: Any
     ) -> None:
         """Play media on the Russound zone."""
+
+        if media_type == RUSSOUND_MEDIA_TYPE_FAVORITE:
+            try:
+                scope, raw_id = media_id.split("/", maxsplit=1)
+                favorite_id = int(raw_id)
+                if scope not in (
+                    FAVORITE_SCOPE_SYSTEM,
+                    FAVORITE_SCOPE_ZONE,
+                ) or not 1 <= favorite_id <= (
+                    32 if scope == FAVORITE_SCOPE_SYSTEM else 4
+                ):
+                    raise ValueError
+            except ValueError as err:
+                raise HomeAssistantError("Invalid Russound favorite") from err
+            await self.async_restore_favorite(favorite_id, scope)
+            return
 
         if media_type == RUSSOUND_MEDIA_TYPE_MEDIA_MANAGEMENT:
             try:

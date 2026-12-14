@@ -8,6 +8,7 @@ DOMAIN = "russound_rio"
 
 RUSSOUND_MEDIA_TYPE_PRESET = "preset"
 RUSSOUND_MEDIA_TYPE_MEDIA_MANAGEMENT = "rio_media_management"
+RUSSOUND_MEDIA_TYPE_FAVORITE = "rio_favorite"
 
 ATTR_FAVORITE_ID = "favorite_id"
 ATTR_FAVORITE_NAME = "favorite_name"

@@ -1,14 +1,22 @@
 """Support for Russound media browsing."""
 
 from aiorussound.const import FeatureFlag
-from aiorussound.rio import MediaManagementMenuPage, RussoundRIOClient, Zone
-from aiorussound.rio.models import SourceType
+from aiorussound.exceptions import RussoundError
+from aiorussound.rio import (
+    MediaManagementMenuItem,
+    MediaManagementMenuPage,
+    RussoundRIOClient,
+    Zone,
+)
+from aiorussound.rio.models import RussoundFavorite, SourceType
 from aiorussound.util import is_feature_supported
 
 from homeassistant.components.media_player import BrowseError, BrowseMedia, MediaClass
 from homeassistant.core import HomeAssistant
 
-from .const import RUSSOUND_MEDIA_TYPE_MEDIA_MANAGEMENT
+from .const import RUSSOUND_MEDIA_TYPE_FAVORITE, RUSSOUND_MEDIA_TYPE_MEDIA_MANAGEMENT
+
+_PROVIDER_ATTRIBUTES = frozenset("#$%^&*()-_!+[]|@")
 
 
 async def async_browse_media(
@@ -25,10 +33,19 @@ async def async_browse_media(
     if media_content_type == "presets":
         return await _presets_payload(_find_presets_by_zone(client, zone))
 
+    if media_content_type == RUSSOUND_MEDIA_TYPE_FAVORITE:
+        if media_content_id == "system":
+            return _favorites_payload(await client.get_system_favorites(), "system")
+        if media_content_id == "zone":
+            return _favorites_payload(await zone.get_favorites(), "zone")
+        raise BrowseError("Unknown Russound favorite scope")
+
     return await _root_payload(
         hass,
         _find_presets_by_zone(client, zone),
         _supports_media_management(zone),
+        bool(client.rio_version)
+        and is_feature_supported(client.rio_version, FeatureFlag.SUPPORT_FAVORITES),
     )
 
 
@@ -36,9 +53,26 @@ async def _root_payload(
     hass: HomeAssistant,
     presets_by_zone: dict[int, dict[int, str]],
     supports_media_management: bool,
+    supports_favorites: bool,
 ) -> BrowseMedia:
     """Return root payload for Russound RIO."""
     children: list[BrowseMedia] = []
+
+    if supports_favorites:
+        for scope, title in (
+            ("system", "System Favorites"),
+            ("zone", "Zone Favorites"),
+        ):
+            children.append(
+                BrowseMedia(
+                    title=title,
+                    media_class=MediaClass.DIRECTORY,
+                    media_content_id=scope,
+                    media_content_type=RUSSOUND_MEDIA_TYPE_FAVORITE,
+                    can_play=False,
+                    can_expand=True,
+                )
+            )
 
     if presets_by_zone:
         children.append(
@@ -86,8 +120,10 @@ async def async_play_media_management(zone: Zone, media_id: str) -> None:
     async with zone.create_media_management_session() as session:
         await session.initialize()
         for item_id in menu_path[:-1]:
-            await session.select_item(item_id)
-        await session.select_item(menu_path[-1], expect_page=False)
+            await session.select_item(item_id, select_option="norestore")
+        await session.select_item(
+            menu_path[-1], select_option="default", expect_page=False
+        )
 
 
 async def _media_management_payload(
@@ -96,13 +132,22 @@ async def _media_management_payload(
     """Return one controller-routed Media Management menu page."""
     menu_path = _decode_media_management_path(media_content_id)
 
-    async with zone.create_media_management_session() as session:
-        page = await session.initialize()
-        for item_id in menu_path:
-            selected_page = await session.select_item(item_id)
-            if selected_page is None:
-                raise BrowseError("The selected Russound item does not contain a menu")
-            page = selected_page
+    try:
+        async with zone.create_media_management_session() as session:
+            page = await session.initialize()
+            for item_id in menu_path:
+                selected_page = await session.select_item(
+                    item_id, select_option="norestore"
+                )
+                if selected_page is None:
+                    raise BrowseError(
+                        "The selected Russound item does not contain a menu"
+                    )
+                page = selected_page
+    except (RussoundError, TimeoutError) as err:
+        raise BrowseError(
+            "Unable to load the Russound streamer menu; try again"
+        ) from err
 
     return _media_management_page_payload(page, menu_path)
 
@@ -114,16 +159,17 @@ def _media_management_page_payload(
     children = [
         BrowseMedia(
             title=item.text,
-            media_class=(
-                MediaClass.DIRECTORY if item.is_menu is not False else MediaClass.TRACK
-            ),
+            media_class=MediaClass.DIRECTORY if _is_menu(item) else MediaClass.TRACK,
             media_content_id=_encode_media_management_path((*menu_path, item.item_id)),
             media_content_type=RUSSOUND_MEDIA_TYPE_MEDIA_MANAGEMENT,
-            thumbnail=item.image_url,
-            can_play=item.is_menu is False,
-            can_expand=item.is_menu is not False,
+            thumbnail=item.image_url
+            if item.image_url and item.image_url.startswith(("https://", "http://"))
+            else None,
+            can_play=not _is_menu(item),
+            can_expand=_is_menu(item),
         )
         for item in page.menu_items
+        if item.text.strip() and not set(item.attributes or "") & {"h", "X", "e"}
     ]
 
     return BrowseMedia(
@@ -134,6 +180,40 @@ def _media_management_page_payload(
         can_play=False,
         can_expand=True,
         children=children,
+    )
+
+
+def _is_menu(item: MediaManagementMenuItem) -> bool:
+    """Include provider entries that the streamer marks as non-menu items."""
+    return item.is_menu is not False or bool(
+        set(item.attributes or "") & _PROVIDER_ATTRIBUTES
+    )
+
+
+def _favorites_payload(
+    favorites: tuple[RussoundFavorite, ...], scope: str
+) -> BrowseMedia:
+    """Expose controller favorites as playable entries."""
+    title = "System Favorites" if scope == "system" else "Zone Favorites"
+    return BrowseMedia(
+        title=title,
+        media_class=MediaClass.DIRECTORY,
+        media_content_id=scope,
+        media_content_type=RUSSOUND_MEDIA_TYPE_FAVORITE,
+        can_play=False,
+        can_expand=True,
+        children=[
+            BrowseMedia(
+                title=favorite.name or f"Favorite {favorite.favorite_id}",
+                media_class=MediaClass.MUSIC,
+                media_content_id=f"{scope}/{favorite.favorite_id}",
+                media_content_type=RUSSOUND_MEDIA_TYPE_FAVORITE,
+                thumbnail=favorite.album_cover_url or None,
+                can_play=True,
+                can_expand=False,
+            )
+            for favorite in favorites
+        ],
     )
 
 

@@ -3,21 +3,29 @@ russound_set_alarm_schedule:
   fields:
     entity_id:
       required: true
+      description: The Russound zone containing the alarm.
+      example: media_player.office
       selector:
         entity:
           integration: russound_rio
           domain: media_player
     alarm_id:
       required: true
+      description: Existing alarm ID in this zone; use Russound list alarms to find it.
+      example: 1
       selector:
         number:
           min: 1
           max: 15
           mode: box
     time:
+      description: New alarm time in the controller's local time.
+      example: "07:30:00"
       selector:
         time:
     weekdays:
+      description: Recurring days; omit to preserve the existing days.
+      example: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
       selector:
         select:
           multiple: true
@@ -129,6 +137,8 @@ russound_list_alarms:
   fields:
     entity_id:
       required: true
+      description: The Russound zone to inspect. The action returns its alarm IDs and settings.
+      example: media_player.office
       selector:
         entity:
           integration: russound_rio
@@ -139,6 +149,8 @@ russound_alarm_options:
   fields:
     entity_id:
       required: true
+      description: The Russound zone to inspect. The action returns source, favorite and chime IDs.
+      example: media_player.office
       selector:
         entity:
           integration: russound_rio
@@ -149,12 +161,16 @@ russound_create_alarm:
   fields:
     entity_id:
       required: true
+      description: The Russound zone where the alarm will be created.
+      example: media_player.office
       selector:
         entity:
           integration: russound_rio
           domain: media_player
     alarm_id:
       required: true
+      description: An unused alarm ID in this zone; use Russound list alarms to check.
+      example: 15
       selector:
         number:
           min: 1
@@ -162,25 +178,34 @@ russound_create_alarm:
           mode: box
     name:
       required: true
+      description: Name shown by the controller.
+      example: Office test alarm
       selector:
         text:
     time:
       required: true
+      description: Alarm time in the controller's local time.
+      example: "07:30:00"
       selector:
         time:
     weekdays:
       required: true
+      description: One or more recurring weekdays.
+      example: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
       selector:
         select:
           multiple: true
           options: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
     sound_type:
       required: true
+      description: Select FAVORITE or CHIME; use Russound alarm options to find IDs.
+      example: FAVORITE
       selector:
         select:
           options: [FAVORITE, CHIME]
     source_id:
       description: Required for either sound type; chimes require a source with chime support.
+      example: 4
       selector:
         number:
           min: 1
@@ -188,6 +213,7 @@ russound_create_alarm:
           mode: box
     favorite_id:
       description: Required for a favorite alarm.
+      example: 1
       selector:
         number:
           min: 1
@@ -195,6 +221,7 @@ russound_create_alarm:
           mode: box
     chime_id:
       description: Required for a chime alarm.
+      example: 1
       selector:
         number:
           min: 1
@@ -237,12 +264,16 @@ russound_delete_alarm:
   fields:
     entity_id:
       required: true
+      description: The Russound zone containing the alarm.
+      example: media_player.office
       selector:
         entity:
           integration: russound_rio
           domain: media_player
     alarm_id:
       required: true
+      description: ID of the inactive alarm to delete.
+      example: 15
       selector:
         number:
           min: 1
@@ -250,15 +281,20 @@ russound_delete_alarm:
           mode: box
 
 russound_snooze_alarm:
+  description: Snooze an alarm that is currently ringing in the selected zone.
   fields:
     entity_id:
       required: true
+      description: The Russound zone where the alarm is ringing.
+      example: media_player.office
       selector:
         entity:
           integration: russound_rio
           domain: media_player
     alarm_id:
       required: true
+      description: ID of the currently ringing alarm.
+      example: 1
       selector:
         number:
           min: 1
@@ -266,15 +302,20 @@ russound_snooze_alarm:
           mode: box
 
 russound_dismiss_alarm:
+  description: Dismiss an alarm that is ringing or snoozed in the selected zone.
   fields:
     entity_id:
       required: true
+      description: The Russound zone containing the alarm.
+      example: media_player.office
       selector:
         entity:
           integration: russound_rio
           domain: media_player
     alarm_id:
       required: true
+      description: ID of the ringing or snoozed alarm.
+      example: 1
       selector:
         number:
           min: 1
