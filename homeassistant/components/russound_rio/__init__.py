@@ -1,5 +1,6 @@
 """The russound_rio component."""
 
+import asyncio
 import logging
 
 from aiorussound import RussoundTcpConnectionHandler
@@ -51,23 +52,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: RussoundConfigEntry) -> 
     ) -> None:
         """Call when the device is notified of changes."""
         if _callback_type == CallbackType.CONNECTION:
+            endpoint = entry.data.get(CONF_HOST) or entry.data.get(CONF_DEVICE)
             if _client.is_connected():
-                _LOGGER.warning("Reconnected to device at %s", entry.data[CONF_HOST])
+                _LOGGER.warning("Reconnected to device at %s", endpoint)
             else:
-                _LOGGER.warning("Disconnected from device at %s", entry.data[CONF_HOST])
+                _LOGGER.warning("Disconnected from device at %s", endpoint)
 
     await client.register_state_update_callbacks(_connection_update_callback)
 
     try:
         await client.connect()
-        await client.load_zone_source_metadata()
+        async with asyncio.timeout(120):
+            await client.load_zone_source_metadata()
+    except asyncio.CancelledError:
+        await client.disconnect()
+        raise
     except RUSSOUND_RIO_EXCEPTIONS as err:
+        await client.disconnect()
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN,
             translation_key="entry_cannot_connect",
             translation_placeholders={
-                "host": host or device,
-                "port": port or baudrate,
+                "host": str(entry.data.get(CONF_HOST) or entry.data.get(CONF_DEVICE)),
+                "port": str(entry.data.get(CONF_PORT) or entry.data.get(CONF_BAUDRATE)),
             },
         ) from err
     entry.runtime_data = client
