@@ -5,8 +5,10 @@ import datetime as dt
 import logging
 from typing import TYPE_CHECKING, Any, override
 
+from aiorussound import RussoundError, UnsupportedFeatureError
 from aiorussound.const import FeatureFlag
 from aiorussound.rio import Controller, Source
+from aiorussound.rio.alarm import AlarmSnapshot, AlarmState, AlarmTransition
 from aiorussound.rio.models import PlayStatus
 from aiorussound.util import is_feature_supported
 import voluptuous as vol
@@ -20,7 +22,7 @@ from homeassistant.components.media_player import (
     MediaPlayerState,
     MediaType,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -161,6 +163,31 @@ class RussoundZoneDevice(RussoundBaseEntity, MediaPlayerEntity):
         self._sources = sources
         self._attr_unique_id = f"{self._primary_mac_address}-{_zone.device_str}"
         self._zone_source_exclusion = zone_source_exclusion
+        self._alarm_snapshot: AlarmSnapshot | None = None
+
+    @override
+    async def async_added_to_hass(self) -> None:
+        """Share the zone watch with the alarm sensors."""
+        await super().async_added_to_hass()
+        try:
+            async with asyncio.timeout(5):
+                unsubscribe = await self._client.watch_zone_alarms(
+                    self._zone.device_str, self._alarm_update
+                )
+        except UnsupportedFeatureError:
+            return
+        except (RussoundError, TimeoutError):
+            _LOGGER.debug("Alarm metadata unavailable for %s", self._zone.device_str)
+            return
+        self.async_on_remove(unsubscribe)
+
+    @callback
+    def _alarm_update(
+        self, snapshot: AlarmSnapshot | None, changes: tuple[AlarmTransition, ...]
+    ) -> None:
+        """Publish alarm-only changes even when zone power stays unchanged."""
+        self._alarm_snapshot = snapshot
+        self.async_write_ha_state()
 
     @property
     def _source(self) -> Source:
@@ -188,7 +215,7 @@ class RussoundZoneDevice(RussoundBaseEntity, MediaPlayerEntity):
             self._zone.current_source if zone_state.get("currentSource") else None
         )
         source_state = self._client.state.get("S", {}).get(source_id, {})
-        return {
+        attributes: dict[str, Any] = {
             "shared_source": shared_source,
             "source_id": source_id,
             "source_type": source_state.get("type"),
@@ -196,6 +223,43 @@ class RussoundZoneDevice(RussoundBaseEntity, MediaPlayerEntity):
             "channel_name": source_state.get("channelName"),
             "radio_text": source_state.get("radioText"),
         }
+        if self._alarm_snapshot is None:
+            return attributes
+        ringing = [
+            alarm
+            for alarm in self._alarm_snapshot.alarms
+            if alarm.state is AlarmState.ON
+        ]
+        if not ringing:
+            return attributes
+        attributes["ringing_alarms"] = [
+            {
+                "alarm_id": alarm.alarm_id,
+                "type": alarm.sound_type,
+                "configured_source_id": alarm.configured_source_id,
+                "favorite_id": alarm.favorite_id,
+            }
+            for alarm in ringing
+        ]
+        # Source playback is global. A favorite can use a different streamer
+        # from the sourceId stored in the schedule.
+        if source_state and any(alarm.sound_type == "FAVORITE" for alarm in ringing):
+            selected: dict[str, Any] = {
+                "source_id": source_id,
+                "name": source_state.get("name"),
+                "mode": source_state.get("mode"),
+                "play_status": source_state.get("playStatus"),
+                "shared_source": shared_source,
+            }
+            if selected["play_status"] == "playing":
+                selected.update(
+                    channel=source_state.get("channelName"),
+                    title=source_state.get("songName"),
+                    artist=source_state.get("artistName"),
+                    album=source_state.get("albumName"),
+                )
+            attributes["ringing_selected_source"] = selected
+        return attributes
 
     @property
     @override
