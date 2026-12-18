@@ -168,6 +168,37 @@ class RussoundZoneDevice(RussoundBaseEntity, MediaPlayerEntity):
 
     @property
     @override
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Expose reported zone sharing and currently selected source details."""
+        zone_state = (
+            self._client.state.get("C", {})
+            .get(self._controller.controller_id, {})
+            .get("Z", {})
+            .get(self._zone_id, {})
+        )
+        shared_raw = zone_state.get("sharedSource")
+        shared_source = (
+            True
+            if shared_raw in ("ON", "TRUE")
+            else False
+            if shared_raw in ("OFF", "FALSE")
+            else None
+        )
+        source_id = (
+            self._zone.current_source if zone_state.get("currentSource") else None
+        )
+        source_state = self._client.state.get("S", {}).get(source_id, {})
+        return {
+            "shared_source": shared_source,
+            "source_id": source_id,
+            "source_type": source_state.get("type"),
+            "source_mode": source_state.get("mode"),
+            "channel_name": source_state.get("channelName"),
+            "radio_text": source_state.get("radioText"),
+        }
+
+    @property
+    @override
     def state(self) -> MediaPlayerState | None:
         """Return the state of the device."""
         status = self._zone.status
